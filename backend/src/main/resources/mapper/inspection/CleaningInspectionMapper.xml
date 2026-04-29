@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tobacco.cleaning.mapper.inspection.CleaningInspectionMapper">
+
+    <resultMap id="PassRateStatisticsVOMap" type="com.tobacco.cleaning.vo.PassRateStatisticsVO">
+        <id column="group_key" property="groupKey"/>
+        <result column="group_name" property="groupName"/>
+        <result column="total_count" property="totalCount"/>
+        <result column="pass_count" property="passCount"/>
+        <result column="fail_count" property="failCount"/>
+        <result column="pass_rate" property="passRate"/>
+        <result column="period" property="period"/>
+        <result column="workshop" property="workshop"/>
+        <result column="device_type_id" property="deviceTypeId"/>
+        <result column="device_type_name" property="deviceTypeName"/>
+    </resultMap>
+
+    <select id="statisticsByWorkshop" resultMap="PassRateStatisticsVOMap">
+        SELECT 
+            d.workshop AS group_key,
+            d.workshop AS group_name,
+            COUNT(i.id) AS total_count,
+            SUM(CASE WHEN i.overall_result = 1 THEN 1 ELSE 0 END) AS pass_count,
+            SUM(CASE WHEN i.overall_result = 0 THEN 1 ELSE 0 END) AS fail_count,
+            ROUND(SUM(CASE WHEN i.overall_result = 1 THEN 1 ELSE 0 END) * 100.0 / COUNT(i.id), 2) AS pass_rate,
+            d.workshop
+        FROM cleaning_inspection i
+        LEFT JOIN device_info d ON i.device_id = d.id
+        WHERE i.is_deleted = 0
+            AND d.is_deleted = 0
+            <if test="startDate != null">
+                AND DATE(i.inspection_time) >= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND DATE(i.inspection_time) <= #{endDate}
+            </if>
+            <if test="workshop != null and workshop != ''">
+                AND d.workshop = #{workshop}
+            </if>
+        GROUP BY d.workshop
+        ORDER BY pass_rate DESC
+    </select>
+
+    <select id="statisticsByDeviceType" resultMap="PassRateStatisticsVOMap">
+        SELECT 
+            dt.id AS group_key,
+            dt.type_name AS group_name,
+            COUNT(i.id) AS total_count,
+            SUM(CASE WHEN i.overall_result = 1 THEN 1 ELSE 0 END) AS pass_count,
+            SUM(CASE WHEN i.overall_result = 0 THEN 1 ELSE 0 END) AS fail_count,
+            ROUND(SUM(CASE WHEN i.overall_result = 1 THEN 1 ELSE 0 END) * 100.0 / COUNT(i.id), 2) AS pass_rate,
+            dt.id AS device_type_id,
+            dt.type_name AS device_type_name
+        FROM cleaning_inspection i
+        LEFT JOIN device_info d ON i.device_id = d.id
+        LEFT JOIN device_type dt ON d.device_type_id = dt.id
+        WHERE i.is_deleted = 0
+            AND d.is_deleted = 0
+            AND dt.is_deleted = 0
+            <if test="startDate != null">
+                AND DATE(i.inspection_time) >= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND DATE(i.inspection_time) <= #{endDate}
+            </if>
+            <if test="deviceTypeId != null">
+                AND dt.id = #{deviceTypeId}
+            </if>
+        GROUP BY dt.id, dt.type_name
+        ORDER BY pass_rate DESC
+    </select>
+
+    <select id="statisticsByTimePeriod" resultMap="PassRateStatisticsVOMap">
+        SELECT 
+            <choose>
+                <when test="periodType == 'day'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </when>
+                <when test="periodType == 'week'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%u')
+                </when>
+                <when test="periodType == 'month'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%m')
+                </when>
+                <otherwise>
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </otherwise>
+            </choose> AS group_key,
+            <choose>
+                <when test="periodType == 'day'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </when>
+                <when test="periodType == 'week'">
+                    CONCAT('第', WEEK(i.inspection_time, 1), '周')
+                </when>
+                <when test="periodType == 'month'">
+                    DATE_FORMAT(i.inspection_time, '%Y年%m月')
+                </when>
+                <otherwise>
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </otherwise>
+            </choose> AS group_name,
+            COUNT(i.id) AS total_count,
+            SUM(CASE WHEN i.overall_result = 1 THEN 1 ELSE 0 END) AS pass_count,
+            SUM(CASE WHEN i.overall_result = 0 THEN 1 ELSE 0 END) AS fail_count,
+            ROUND(SUM(CASE WHEN i.overall_result = 1 THEN 1 ELSE 0 END) * 100.0 / COUNT(i.id), 2) AS pass_rate,
+            <choose>
+                <when test="periodType == 'day'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </when>
+                <when test="periodType == 'week'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%u')
+                </when>
+                <when test="periodType == 'month'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%m')
+                </when>
+                <otherwise>
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </otherwise>
+            </choose> AS period
+        FROM cleaning_inspection i
+        WHERE i.is_deleted = 0
+            <if test="startDate != null">
+                AND DATE(i.inspection_time) >= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND DATE(i.inspection_time) <= #{endDate}
+            </if>
+            <if test="deviceTypeId != null">
+                AND EXISTS (
+                    SELECT 1 FROM device_info d 
+                    WHERE d.id = i.device_id AND d.device_type_id = #{deviceTypeId}
+                )
+            </if>
+            <if test="workshop != null and workshop != ''">
+                AND EXISTS (
+                    SELECT 1 FROM device_info d 
+                    WHERE d.id = i.device_id AND d.workshop = #{workshop}
+                )
+            </if>
+        GROUP BY 
+            <choose>
+                <when test="periodType == 'day'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </when>
+                <when test="periodType == 'week'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%u')
+                </when>
+                <when test="periodType == 'month'">
+                    DATE_FORMAT(i.inspection_time, '%Y-%m')
+                </when>
+                <otherwise>
+                    DATE_FORMAT(i.inspection_time, '%Y-%m-%d')
+                </otherwise>
+            </choose>
+        ORDER BY group_key ASC
+    </select>
+
+    <select id="calculateOverallStatistics" resultType="java.util.Map">
+        SELECT 
+            COUNT(id) AS total_count,
+            SUM(CASE WHEN overall_result = 1 THEN 1 ELSE 0 END) AS pass_count,
+            SUM(CASE WHEN overall_result = 0 THEN 1 ELSE 0 END) AS fail_count,
+            ROUND(SUM(CASE WHEN overall_result = 1 THEN 1 ELSE 0 END) * 100.0 / COUNT(id), 2) AS overall_pass_rate,
+            MAX(pass_rate) AS max_pass_rate,
+            MIN(pass_rate) AS min_pass_rate,
+            AVG(pass_rate) AS avg_pass_rate
+        FROM cleaning_inspection
+        WHERE is_deleted = 0
+            <if test="startDate != null">
+                AND DATE(inspection_time) >= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND DATE(inspection_time) <= #{endDate}
+            </if>
+            <if test="deviceTypeId != null">
+                AND EXISTS (
+                    SELECT 1 FROM device_info d 
+                    WHERE d.id = device_id AND d.device_type_id = #{deviceTypeId}
+                )
+            </if>
+            <if test="workshop != null and workshop != ''">
+                AND EXISTS (
+                    SELECT 1 FROM device_info d 
+                    WHERE d.id = device_id AND d.workshop = #{workshop}
+                )
+            </if>
+    </select>
+
+</mapper>

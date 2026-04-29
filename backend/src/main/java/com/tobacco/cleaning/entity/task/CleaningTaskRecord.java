@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -19,6 +20,10 @@ public class CleaningTaskRecord implements Serializable {
     private Integer progress;
     private String operationContent;
     private String cleaningAgentUsed;
+    private BigDecimal cleaningAgentQuantity;
+    private String cleaningAgentUnit;
+    private String cleaningAgentBatchNo;
+    private BigDecimal cleaningAgentCost;
     private String toolsUsed;
     private String remark;
     private LocalDateTime createTime;

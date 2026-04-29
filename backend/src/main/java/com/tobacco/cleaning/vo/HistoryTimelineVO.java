@@ -27,6 +27,7 @@ public class HistoryTimelineVO implements Serializable {
     private Integer failCount;
     private BigDecimal avgPassRate;
     private List<TimelineItem> items;
+    private TimelineSliderData sliderData;
 
     @Data
     @Builder
@@ -47,5 +48,35 @@ public class HistoryTimelineVO implements Serializable {
         private Long durationMinutes;
         private List<String> cleaningAgents;
         private String tools;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TimelineSliderData {
+        private Long minTimestamp;
+        private Long maxTimestamp;
+        private String minDate;
+        private String maxDate;
+        private List<TimelineSliderMark> marks;
+        private Integer step;
+        private String periodType;
+        private Integer totalMarks;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TimelineSliderMark {
+        private Long timestamp;
+        private String date;
+        private String label;
+        private String labelShort;
+        private Integer value;
+        private Boolean isMajor;
+        private Boolean hasEvent;
+        private Integer eventCount;
     }
 }

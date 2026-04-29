@@ -141,6 +141,31 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
         return records;
     }
 
+    private BigDecimal getAgentQuantity(CleaningTaskRecord record) {
+        if (record.getCleaningAgentQuantity() != null) {
+            return record.getCleaningAgentQuantity();
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private BigDecimal getAgentCost(CleaningTaskRecord record) {
+        if (record.getCleaningAgentCost() != null) {
+            return record.getCleaningAgentCost();
+        }
+        if (record.getCleaningAgentQuantity() != null) {
+            BigDecimal defaultUnitPrice = new BigDecimal("100.0");
+            return record.getCleaningAgentQuantity().multiply(defaultUnitPrice);
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private String getAgentUnit(CleaningTaskRecord record) {
+        if (record.getCleaningAgentUnit() != null && !record.getCleaningAgentUnit().isEmpty()) {
+            return record.getCleaningAgentUnit();
+        }
+        return "L";
+    }
+
     private AgentStatisticsVO.TrendChartData buildTrendChart(AgentStatisticsQueryDTO query) {
         List<String> categories = generateCategories(query);
         
@@ -158,6 +183,11 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
                 continue;
             }
             
+            BigDecimal usedQty = getAgentQuantity(record);
+            if (usedQty.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            
             String periodKey = getPeriodKey(record.getCreateTime(), query.getPeriodType());
             Map<String, Object> data = periodData.get(periodKey);
             
@@ -165,11 +195,10 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
                 BigDecimal currentQty = (BigDecimal) data.get("quantity");
                 BigDecimal currentCost = (BigDecimal) data.get("cost");
                 
-                BigDecimal usedQty = new BigDecimal("1.0");
-                BigDecimal unitPrice = new BigDecimal("100.0");
+                BigDecimal usedCost = getAgentCost(record);
                 
                 data.put("quantity", currentQty.add(usedQty));
-                data.put("cost", currentCost.add(usedQty.multiply(unitPrice)));
+                data.put("cost", currentCost.add(usedCost));
             }
         }
 
@@ -245,6 +274,11 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
                 continue;
             }
 
+            BigDecimal usedQty = getAgentQuantity(record);
+            if (usedQty.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+
             CleaningTask task = taskMapper.selectById(record.getTaskId());
             if (task == null || task.getDeviceId() == null) {
                 continue;
@@ -281,11 +315,10 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
             BigDecimal currentQty = (BigDecimal) data.get("quantity");
             BigDecimal currentCost = (BigDecimal) data.get("cost");
             
-            BigDecimal usedQty = new BigDecimal("1.0");
-            BigDecimal unitPrice = new BigDecimal("100.0");
+            BigDecimal usedCost = getAgentCost(record);
             
             data.put("quantity", currentQty.add(usedQty));
-            data.put("cost", currentCost.add(usedQty.multiply(unitPrice)));
+            data.put("cost", currentCost.add(usedCost));
         }
 
         List<String> categories = new ArrayList<>();
@@ -367,6 +400,11 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
                 continue;
             }
 
+            BigDecimal usedQty = getAgentQuantity(record);
+            if (usedQty.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+
             CleaningTask task = taskMapper.selectById(record.getTaskId());
             if (task == null || task.getDeviceId() == null) {
                 continue;
@@ -404,29 +442,34 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
             BigDecimal currentQty = (BigDecimal) data.get("totalQuantity");
             BigDecimal currentCost = (BigDecimal) data.get("totalCost");
             
-            BigDecimal usedQty = new BigDecimal("1.0");
-            BigDecimal unitPrice = new BigDecimal("100.0");
+            BigDecimal usedCost = getAgentCost(record);
+            String unit = getAgentUnit(record);
             
             data.put("totalQuantity", currentQty.add(usedQty));
-            data.put("totalCost", currentCost.add(usedQty.multiply(unitPrice)));
+            data.put("totalCost", currentCost.add(usedCost));
 
             Map<String, AgentStatisticsVO.AgentDetail> agentDetails = 
                 (Map<String, AgentStatisticsVO.AgentDetail>) data.get("agentDetails");
             
             String agentName = record.getCleaningAgentUsed().split(",")[0].trim();
+            
+            BigDecimal finalUsedQty = usedQty;
+            BigDecimal finalUsedCost = usedCost;
             agentDetails.computeIfAbsent(agentName, an -> 
                 AgentStatisticsVO.AgentDetail.builder()
                     .agentName(an)
-                    .unit("L")
+                    .unit(unit)
                     .quantity(BigDecimal.ZERO)
-                    .unitPrice(unitPrice)
+                    .unitPrice(finalUsedQty.compareTo(BigDecimal.ZERO) > 0 
+                        ? finalUsedCost.divide(finalUsedQty, 2, RoundingMode.HALF_UP) 
+                        : BigDecimal.ZERO)
                     .cost(BigDecimal.ZERO)
                     .build()
             );
 
             AgentStatisticsVO.AgentDetail detail = agentDetails.get(agentName);
             detail.setQuantity(detail.getQuantity().add(usedQty));
-            detail.setCost(detail.getCost().add(usedQty.multiply(unitPrice)));
+            detail.setCost(detail.getCost().add(usedCost));
         }
 
         BigDecimal totalQty = statMap.values().stream()
@@ -459,12 +502,14 @@ public class AgentUsageStatisticsServiceImpl implements AgentUsageStatisticsServ
         
         BigDecimal totalQty = BigDecimal.ZERO;
         BigDecimal totalCost = BigDecimal.ZERO;
-        BigDecimal unitPrice = new BigDecimal("100.0");
         
         for (CleaningTaskRecord record : records) {
             if (record.getCleaningAgentUsed() != null) {
-                totalQty = totalQty.add(BigDecimal.ONE);
-                totalCost = totalCost.add(unitPrice);
+                BigDecimal usedQty = getAgentQuantity(record);
+                if (usedQty.compareTo(BigDecimal.ZERO) > 0) {
+                    totalQty = totalQty.add(usedQty);
+                    totalCost = totalCost.add(getAgentCost(record));
+                }
             }
         }
 

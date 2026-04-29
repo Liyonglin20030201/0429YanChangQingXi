@@ -89,6 +89,11 @@ public class CleaningHistoryServiceImpl implements CleaningHistoryService {
             throw new BusinessException("设备不存在");
         }
 
+        if (startTime == null || endTime == null) {
+            endTime = LocalDateTime.now();
+            startTime = endTime.minusMonths(1);
+        }
+
         List<CleaningHistoryVO> historyList = getHistoryWithInspection(deviceId, startTime, endTime);
 
         HistoryTimelineVO.HistoryTimelineVOBuilder builder = HistoryTimelineVO.builder();
@@ -130,7 +135,121 @@ public class CleaningHistoryServiceImpl implements CleaningHistoryService {
 
         builder.items(timelineItems);
 
+        HistoryTimelineVO.TimelineSliderData sliderData = generateSliderData(startTime, endTime, historyList);
+        builder.sliderData(sliderData);
+
         return builder.build();
+    }
+
+    private HistoryTimelineVO.TimelineSliderData generateSliderData(LocalDateTime startTime, 
+                                                                       LocalDateTime endTime,
+                                                                       List<CleaningHistoryVO> historyList) {
+        java.time.Duration duration = java.time.Duration.between(startTime, endTime);
+        long days = duration.toDays();
+        
+        String periodType;
+        if (days <= 7) {
+            periodType = "day";
+        } else if (days <= 30) {
+            periodType = "week";
+        } else {
+            periodType = "month";
+        }
+
+        List<HistoryTimelineVO.TimelineSliderMark> marks = new ArrayList<>();
+        
+        long minTimestamp = startTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        long maxTimestamp = endTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        long totalRange = maxTimestamp - minTimestamp;
+        
+        int markCount = 10;
+        long step = totalRange / (markCount - 1);
+
+        for (int i = 0; i < markCount; i++) {
+            long timestamp = minTimestamp + step * i;
+            LocalDateTime dateTime = LocalDateTime.ofInstant(
+                java.time.Instant.ofEpochMilli(timestamp),
+                java.time.ZoneId.systemDefault()
+            );
+            
+            String dateStr = dateTime.format(DATE_FORMATTER);
+            String label;
+            String labelShort;
+            boolean isMajor = false;
+            
+            switch (periodType) {
+                case "month":
+                    label = dateTime.format(DateTimeFormatter.ofPattern("yyyy年MM月"));
+                    labelShort = dateTime.format(DateTimeFormatter.ofPattern("MM月"));
+                    isMajor = dateTime.getDayOfMonth() == 1;
+                    break;
+                case "week":
+                    label = dateTime.format(DateTimeFormatter.ofPattern("MM月dd日")) + " " + getDayOfWeekText(dateTime.getDayOfWeek());
+                    labelShort = dateTime.format(DateTimeFormatter.ofPattern("MM/dd"));
+                    isMajor = dateTime.getDayOfWeek() == java.time.DayOfWeek.MONDAY;
+                    break;
+                case "day":
+                default:
+                    label = dateTime.format(DateTimeFormatter.ofPattern("MM月dd日 HH:mm"));
+                    labelShort = dateTime.format(DateTimeFormatter.ofPattern("HH:mm"));
+                    isMajor = dateTime.getHour() == 0;
+            }
+
+            int eventCount = countEventsInPeriod(historyList, timestamp, timestamp + step);
+            boolean hasEvent = eventCount > 0;
+
+            marks.add(HistoryTimelineVO.TimelineSliderMark.builder()
+                .timestamp(timestamp)
+                .date(dateStr)
+                .label(label)
+                .labelShort(labelShort)
+                .value(i)
+                .isMajor(isMajor)
+                .hasEvent(hasEvent)
+                .eventCount(eventCount)
+                .build());
+        }
+
+        return HistoryTimelineVO.TimelineSliderData.builder()
+            .minTimestamp(minTimestamp)
+            .maxTimestamp(maxTimestamp)
+            .minDate(startTime.format(DATE_FORMATTER))
+            .maxDate(endTime.format(DATE_FORMATTER))
+            .marks(marks)
+            .step(1)
+            .periodType(periodType)
+            .totalMarks(marks.size())
+            .build();
+    }
+
+    private String getDayOfWeekText(java.time.DayOfWeek dayOfWeek) {
+        switch (dayOfWeek) {
+            case MONDAY: return "周一";
+            case TUESDAY: return "周二";
+            case WEDNESDAY: return "周三";
+            case THURSDAY: return "周四";
+            case FRIDAY: return "周五";
+            case SATURDAY: return "周六";
+            case SUNDAY: return "周日";
+            default: return "";
+        }
+    }
+
+    private int countEventsInPeriod(List<CleaningHistoryVO> historyList, long startTimestamp, long endTimestamp) {
+        if (CollectionUtils.isEmpty(historyList)) {
+            return 0;
+        }
+        
+        return (int) historyList.stream()
+            .filter(h -> {
+                if (h.getStartTime() == null) return false;
+                long eventTimestamp = h.getStartTime()
+                    .atZone(java.time.ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli();
+                return eventTimestamp >= startTimestamp && eventTimestamp < endTimestamp;
+            })
+            .count();
     }
 
     @Override
